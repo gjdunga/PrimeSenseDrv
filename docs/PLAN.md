@@ -1,37 +1,46 @@
 # PrimeSenseDrv — Architecture Plan
 
-Status: draft for review. Date: 2026-12-30.
+Status: draft for review (revision 2). Date: 2026-12-30.
 Author: Gabriel J. Dungan <gjdunga@gmail.com> (DunganSoft Technologies).
 
 ## 1. Goal
 
 Give the PrimeSense Carmine / PS1080 sensor family (`VID 1D27`, `PID 0600/0601/0609`)
-a maintained, **user-mode** Windows 11 driver stack in Rust, so the device can be used as:
+a maintained Windows 10 and Windows 11 driver stack and toolkit, in Rust, so the
+device can be used as:
 
-1. a **game controller** (body/gesture input mapped to keyboard, mouse, or gamepad),
-2. a **video camera** (colour image visible to normal Windows apps),
-3. a **3D scanner** (depth + colour exported as a point-cloud file).
+1. a **game controller** (body/gesture input mapped to keyboard, mouse, or a
+   virtual Xbox 360 gamepad through ViGEmBus),
+2. a **video camera** (colour image visible to normal Windows apps, Windows 11
+   native virtual camera and a Windows 10 fallback),
+3. a **3D scanner** (depth + colour exported as a point-cloud file, with mesh
+   reconstruction).
 
-The project is licensed **GPL-3.0-or-later**. It contains **no kernel-mode code**:
-no `.sys` file, no driver signing by Microsoft, no DSE bypass.
+The project is licensed **GPL-3.0-or-later**. We prefer user-mode: WinUSB for the
+USB interface and UMDF for any device driver. A kernel-mode driver is written
+only when a required feature cannot be done in user mode, and must be signed.
 
-## 2. What "non-kernel" means here
+## 2. What "non-kernel first" means here
 
 | Layer | Owner | Kernel? |
 |---|---|---|
-| USB host controller, hub | Microsoft `usbccgp.sys` | yes, Microsoft's |
-| Interface 0 function driver | Microsoft **WinUSB** (`winusb.sys`) via our INF | yes, Microsoft's |
-| Audio interfaces 1 & 2 | Microsoft `usbaudio.sys` (unchanged) | yes, Microsoft's |
+| USB host controller, hub | Microsoft `usbccgp.sys` | yes, Microsoft |
+| Interface 0 function driver | Microsoft **WinUSB** (`winusb.sys`) via our INF | yes, Microsoft |
+| Audio interfaces 1 & 2 | Microsoft `usbaudio.sys` (unchanged) | yes, Microsoft |
 | Sensor protocol, streams, broker | **this project**, Rust, user mode | no |
-| Virtual camera | Windows 11 **Media Foundation virtual camera** API, user-mode COM DLL | no |
+| Virtual camera (Win11) | Media Foundation virtual camera API, user-mode COM DLL | no |
+| Virtual camera (Win10) | DirectShow source filter, user-mode COM DLL | no |
 | Input injection | Win32 `SendInput` (default) | no |
-| Scanner | this project, Rust, user mode | no |
+| Virtual gamepad | **ViGEmBus** (third-party, signed) + ViGEmClient | yes, third-party |
+| Scanner and mesher | this project, Rust, user mode | no |
 
-Only interface 0 (`USB\VID_1D27&PID_0609&MI_00`) is re-bound away from the
-in-box stack. The audio microphone stays on `usbaudio.sys` and keeps working.
+Policy: user-mode (WinUSB, UMDF, Media Foundation, DirectShow) first. If a
+kernel driver of our own is needed, it must be UMDF or KMDF, signed, and agreed
+as a separate decision. The only kernel driver in the default design is
+ViGEmBus, which is an existing signed third-party driver and is not built by us.
 
-The installation of Microsoft's WinUSB is done by an **INF + signed catalog**. That
-signature is Authenticode over the catalog, not a driver binary signature (see §7).
+Only interface 0 (`USB\VID_1D27&PID_0609&MI_00`) is re-bound. The audio
+microphone stays on `usbaudio.sys` on both Windows 10 and Windows 11.
 
 ## 3. Device facts (from the USB descriptor)
 
@@ -42,8 +51,10 @@ signature is Authenticode over the catalog, not a driver binary signature (see �
   - alt 2: EP `0x81` IN iso 1 ms, EP `0x82` IN iso
 - **Interface 1** — USB Audio Class 1 control; EP `0x83` IN interrupt 4 B / 8 ms.
 - **Interface 2** — USB Audio Class 1 streaming; EP `0x84` IN iso, 2 ch 16-bit PCM,
-  8–48 kHz. Works with the in-box `usbaudio.sys`.
+  8–48 kHz.
 - `MaxPower` 500 mA, bus powered, no serial number, `bcdDevice 0001`.
+- Attached on 2026-12-30: composite device OK; `MI_00` in Error (no driver bound);
+  `MI_01` on `usbaudio.sys` OK. M1 can start.
 
 ## 4. USB data path and protocol
 
@@ -52,8 +63,8 @@ signature is Authenticode over the catalog, not a driver binary signature (see �
 Use interface 0 **alt 0 (bulk)**. It is a documented PS1080 mode
 (`UsbInterface=2` in `PS1080.ini`) and needs no isochronous support, which
 `nusb`/WinUSB do not provide. Bulk mode transmits **compressed** depth and
-image formats only (`InputFormat=1` for depth and image), so the firmware-format
-decoders are mandatory and not optional.
+image formats only (`InputFormat=1` for depth and image), so the firmware
+decoders are mandatory.
 
 Endpoint role (`0x81` = depth, `0x82` = image) follows OpenNI2 `XnDeviceSensorIO.cpp`.
 An upstream comment says the opposite; **verify against the device** in M1.
@@ -61,7 +72,7 @@ An upstream comment says the opposite; **verify against the device** in M1.
 ### 4.2 Transport
 
 - Crate: **`nusb`** (pure Rust, WinUSB backend) for EP0 control, bulk IN, alt-setting.
-- Fallback: direct WinUSB FFI through the `windows` crate if `nusb` lacks a call we need.
+- Fallback: direct WinUSB FFI through the `windows` crate.
 - A single process (`primesensed`) owns the device handle.
 
 ### 4.3 Command channel (EP0)
@@ -84,18 +95,17 @@ Packet layout (`XnHostProtocol`):
 
 ### 4.4 Streaming
 
-- Bulk stream packets carry the firmware magic, timestamp, and compressed frames.
+- Bulk packets carry firmware magic, timestamp, and compressed frames.
 - Firmware bug: the **first bytes on each endpoint are corrupt**; resync by
-  scanning for the firmware magic before parsing.
-- Depth decoding: PS compressed depth (`XnPSCompressedDepthProcessor`), then
+  scanning for the firmware magic.
+- Depth: PS compressed depth (`XnPSCompressedDepthProcessor`), then
   shift-to-depth LUT (`XnShiftToDepth`).
-- Image decoding: PS compressed image (`XnPSCompressedImageProcessor`) / Bayer /
+- Image: PS compressed image (`XnPSCompressedImageProcessor`) / Bayer /
   unpack / JPEG variants, per firmware version and format.
 - Calibration: per-device intrinsics and extrinsic from `GET_FIXED_PARAMS`
-  (and the firmware calibration area) — needed for colour/depth alignment and
-  for accurate point clouds.
+  — needed for colour/depth alignment and for accurate point clouds.
 
-Protocol constants are re-derived from OpenNI/OpenNI2 (Apache-2.0) and must carry
+Protocol constants are re-derived from OpenNI/OpenNI2 (Apache-2.0) and carry
 attribution in `NOTICE` and SPDX headers as required by Apache-2.0 §4.
 
 ## 5. Software architecture
@@ -103,20 +113,22 @@ attribution in `NOTICE` and SPDX headers as required by Apache-2.0 §4.
 ```
 primesense-core    crate: protocol, control channel, stream parsers, codecs,
                    calibration math, frame types. No Win32, unit-testable.
-primesensed         user-session broker: owns WinUSB interface 0, decodes frames,
+primesense-usb     Windows backend: nusb/WinUSB device open, hot-plug, alt
+                   setting, raw transfers. Trait boundary for tests.
+primesensed         user-session broker: owns interface 0, decodes frames,
                    publishes latest depth/color/IR into shared memory and a
-                   named pipe control API. Device hot-plug via WinUSB interface
-                   notification.
-primesense-vcam     Media Foundation media source COM DLL (Windows 11
-                   MFCreateVirtualCamera) that reads frames from the broker.
-vcam-host           small helper: registers the media source, starts/stops the
+                   named pipe control API.
+primesense-vcam     Windows 11 Media Foundation virtual camera COM DLL.
+primesense-vcam-ds  Windows 10 DirectShow source filter COM DLL (fallback).
+vcam-host           helper: registers the media source, starts/stops the
                    virtual camera via IMFVirtualCamera::Start.
-primesense-input    maps gesture/body/keyboard input to SendInput (keyboard,
-                   mouse, or virtual gamepad).
-primesense-scan     point-cloud capture and export (PLY / OBJ / XYZRGB).
+primesense-input    maps gesture/body/keyboard input to SendInput and to the
+                   ViGEmBus virtual Xbox 360 gamepad.
+primesense-scan     point-cloud capture, registration, surface reconstruction,
+                   export (PLY / OBJ / STL / XYZRGB).
 primesense-cli      command-line tool: list devices, info, capture, scan.
-installer           installs the INF, registers the COM DLL, provisions a
-                   published catalog and any dependency (see §6).
+installer           installs INF, registers COM DLLs, installs ViGEmBus and any
+                   other dependency, provisions trust (see §6).
 ```
 
 The broker decouples one device from many consumers: camera, input and scanner
@@ -124,80 +136,102 @@ can run at the same time and share a single decoded stream.
 
 ### 5.1 Virtual camera
 
-- Windows 11 (build 22000+, target 22621+): `MFCreateVirtualCamera`,
+- **Windows 11 (build 22000+, target 22621+)**: `MFCreateVirtualCamera`,
   `IMFVirtualCamera::Start`, source ID = CLSID of the media-source COM DLL.
-- The DLL registers under `HKLM` (admin) and is loaded by the Frame Server
-  (`svchost.exe`, LocalService/LocalSystem), so it is installed to
-  `Program Files`, not the user profile.
-- No kernel driver, no WHQL. Windows 10 and DirectShow fallback are **out of scope**.
+  Loaded by the Frame Server (`svchost.exe`), so the DLL lives in `Program Files`.
+- **Windows 10 fallback**: DirectShow source filter (CLSID registered, category
+  `CLSID_VideoInputDeviceCategory`). Visible to DirectShow apps; not a Media
+  Foundation camera, so UWP Camera app does not list it. This is a documented
+  limit of the fallback, not a bug.
+- Both read frames from the broker by shared memory; no kernel driver, no WHQL.
 
 ### 5.2 Game control
 
-- Default: `SendInput` keyboard/mouse (user mode, no driver).
-- True XInput requires a third-party kernel driver (e.g. ViGEmBus) — flagged as
-  an open decision, not part of the core.
+- **Gamepad**: ViGEmBus virtual Xbox 360 controller, through the ViGEmClient
+  user-mode library (or its protocol directly). ViGEmBus is installed by the
+  installer if missing; it is a signed third-party driver, not built here.
+- **Keyboard/mouse**: `SendInput` (user mode, no driver), for games that take
+  keyboard input.
+- Input mapping is configurable: gestures/depth regions → keys, mouse, or pad
+  axes/buttons.
 
-### 5.3 Scanner
+### 5.3 Scanner and mesh reconstruction
 
-- v1: XYZRGB point cloud export (PLY, OBJ) using calibration; registration of
-  multiple views and mesh reconstruction are deferred.
+- Capture synchronised depth + colour frames.
+- Point cloud: unproject with calibration → XYZRGB.
+- Multiple views: registration (ICP) to align scans.
+- Surface reconstruction: Poisson or ball-pivoting meshing → triangle mesh
+  with vertex colour.
+- Export: PLY, OBJ, STL, XYZRGB.
+- v1 includes meshing; multi-view capture can be added after single-view
+  meshing in the same milestone group.
 
 ## 6. Installer
 
-One per-user or per-machine installer (e.g. MSI or NSIS):
+One installer (e.g. MSI or NSIS), Windows 10 and Windows 11:
 
 1. Installs the WinUSB INF for interface 0 (`USB\VID_1D27&PID_0609&MI_00`).
-2. Installs the broker, CLI and virtual-camera DLL into `Program Files`.
-3. Registers the COM media source under `HKLM` (needs admin).
-4. Installs any missing dependency (e.g. VC++ runtime if a prebuilt DLL needs it).
-5. Optional: helps provision the catalog trust (see §7).
+2. Installs the broker, CLI, and the Win11 media-source DLL and Win10
+   DirectShow filter into `Program Files`.
+3. Registers the COM servers (under `HKLM`, needs admin).
+4. Installs **ViGEmBus** if not present (silent install of the signed
+   Nefarius package), and any other dependency.
+5. Handles the INF catalog trust route chosen in §7.
 
 ## 7. Signing, attribution, licensing
 
-- **Source licence:** GPL-3.0-or-later (`LICENSE`).
+- **Source licence:** GPL-3.0-or-later (`LICENSE`) — confirmed.
 - **Upstreams:** OpenNI / OpenNI2 are Apache-2.0 (compatible with GPLv3);
-  NiVirtualCam is GPL-3.0. Its bundled kernel driver (`psdrv3.sys`) is **not**
-  used. `NOTICE` records all references; no upstream code is copied in this commit.
-- **Git:** commits and tags are signed with the maintainer's GPG key. Author and
-  committer are Gabriel J. Dungan only. No other tool or service is credited as
-  author, co-author, or compiler.
-- **Driver package:** the INF + catalog must be Authenticode/attestation signed
-  (not GPG). Options: Microsoft attestation via Partner Center + EV cert, a
-  self-signed catalog provisioned into Trusted Root/Publisher, or test signing
-  for development. This is an open decision (§10).
+  NiVirtualCam is GPL-3.0; its bundled kernel driver (`psdrv3.sys`) is **not**
+  used. `NOTICE` records all references — confirmed.
+- **Git:** commits and tags are signed with the maintainer's GPG key
+  `EAC0A2AE65CC6C9762DD6AF06877843761D5C6E6` (ends in **C6E6**) — confirmed.
+  Author and committer are Gabriel J. Dungan only. No other tool or service is
+  credited as author, co-author, or compiler.
+- **Code and driver signing:** apply to **OSSign** (https://ossign.org).
+  See `docs/SIGNING.md` for the criteria and how the project will meet them.
 
 ## 8. Milestones
 
 - **M0 — Repo and plan** (done): licence, plan, README, signed initial commit.
+- **M0.5 — Public CI**: GitHub Actions build + test + clippy + fmt, pinned
+  toolchain, release artifacts built from tagged source. Needed for OSSign.
 - **M1 — Bring-up**: attach the device, bind WinUSB to interface 0, read
   `GET_VERSION`/`GET_FIXED_PARAMS`, confirm bulk alt 0 and endpoint roles.
 - **M2 — Control channel**: full protocol crate with unit tests on captured traces.
 - **M3 — Streaming**: compressed depth and image decoders, frames out of the CLI.
 - **M4 — Broker**: shared-memory and named-pipe fan-out; hot-plug.
-- **M5 — Virtual camera**: MF media source DLL + host, visible in Camera app.
-- **M6 — Input mapping**: SendInput output from gesture/depth.
-- **M7 — Scanner**: calibration, point-cloud export PLY/OBJ.
-- **M8 — Installer and signing**: INF/catalog, COM registration, dependency install.
+- **M5 — Virtual camera**: Win11 MF media source DLL + host; Win10 DirectShow
+  filter fallback.
+- **M6 — Input mapping**: SendInput and ViGEmBus gamepad output.
+- **M7 — Scanner**: calibration, point cloud, registration, mesh
+  reconstruction, export.
+- **M8 — Installer and signing**: INF/catalog, COM registration, ViGEmBus
+  install, dependency install, OSSign signing in CI.
 
 ## 9. Risks and unknowns
 
-- **No hardware attached at plan time** — M1 blocks on the device.
 - Bulk mode requires the firmware's compressed formats; decoder coverage across
-  firmware versions (V5.7.x, V5.9.x) must be established on real hardware.
-- Endpoint role comment mismatch upstream (`0x81` vs `0x82`) — verify.
-- `nusb`/WinUSB has no isochronous path; if bulk proves unusable the fallback
-  needs an in-box or user-mode iso strategy (e.g. `usbaudio`-style path or a
-  third-party library), which may conflict with "non-kernel".
-- Catalog trust for the WinUSB INF on retail Windows 11 needs the chosen
-  signing route before non-developer users can install.
-- Virtual camera API needs Windows 11 22H2+.
+  firmware versions (V5.7.x, V5.9.x) must be established on hardware.
+- Endpoint role comment mismatch upstream (`0x81` vs `0x82`) — verify in M1.
+- `nusb`/WinUSB has no isochronous path; if bulk fails, the fallback needs an
+  in-box or user-mode iso strategy.
+- Windows 10 fallback is DirectShow-only (not listed in the UWP Camera app).
+- OSSign applications are currently **suspended** (as of 2026-12-28) and require
+  **at least 6 months of project activity**. A new repo will not qualify at
+  first. Plan: build CI and activity now, apply when OSSign reopens and the
+  project meets the 6-month rule. Until then use test signing or no signing.
+- Kernel-mode signing (Attestation) is not standard OSSign; ask OSSign (EV and
+  attestation are offered on request). We only need a kernel signature if we
+  write our own kernel driver, or for the WinUSB catalog (see `docs/SIGNING.md`).
 
-## 10. Decisions needed
+## 10. Decisions record
 
-1. **Catalog signing route**: Microsoft attestation + EV cert vs self-signed
-   catalog vs test signing only for the first releases.
-2. **Gamepad backend**: `SendInput` only, or optional ViGEmBus (kernel driver).
-3. **Windows 11-only** virtual camera (no Windows 10 / DirectShow fallback) — confirm.
-4. **GPG key**: confirm `EAC0A2AE65CC6C9762DD6AF06877843761D5C6E6` for signing.
-5. **Scanner scope**: XYZRGB export only in v1, or mesh reconstruction included.
-6. **Licence and upstream notice**: confirm GPL-3.0-or-later and the NOTICE entries.
+1. **Catalog/package signing**: OSSign (apply; follow their rules). Interim dev
+   signing: test signing. — decided
+2. **Gamepad backend**: ViGEmBus virtual Xbox 360 pad plus SendInput. — decided
+3. **Windows 10 support**: Win10 build + DirectShow virtual-camera fallback. — decided
+4. **GPG key**: `EAC0A2AE65CC6C9762DD6AF06877843761D5C6E6` — confirmed
+5. **Scanner**: point cloud + mesh reconstruction in scope. — decided
+6. **Licence and NOTICE**: GPL-3.0-or-later + NOTICE entries — confirmed
+7. **Kernel driver**: allowed only if needed; UMDF/WinUSB preferred. — decided
