@@ -1,0 +1,53 @@
+;
+; PrimeSenseDrv - WinUSB INF for the PrimeSense Carmine (PS1080) sensor
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Gabriel J. Dungan (DunganSoft Technologies)
+;
+; Binds Microsoft WinUSB (winusb.sys) to interface 0 (MI_00) only.
+; The USB Audio interfaces 1 and 2 stay on the in-box usbaudio.sys driver.
+;
+; This package is for development and testing only. The installer creates a
+; per-user catalog (primesense.cat) and signs it with a local test certificate.
+;
+
+[Version]
+Signature   = "$Windows NT$"
+Class       = USBDevice
+ClassGUID   = {88BAE032-5A81-49f0-BC3D-A4FF138216D6}
+Provider    = %ManufacturerName%
+CatalogFile = primesense.cat
+DriverVer   = 12/30/2026,0.1.0.0
+PnpLockdown = 1
+
+; ========== Manufacturer and Models sections ===========
+
+[Manufacturer]
+%ManufacturerName% = Standard,NTamd64,NTarm64
+
+[Standard.NTamd64]
+%DeviceName% = PrimeSense_Install, USB\VID_1D27&PID_0609&MI_00
+
+[Standard.NTarm64]
+%DeviceName% = PrimeSense_Install, USB\VID_1D27&PID_0609&MI_00
+
+; =================== Installation ===================
+
+[PrimeSense_Install]
+Include = winusb.inf
+Needs   = WINUSB.NT
+
+[PrimeSense_Install.Services]
+Include = winusb.inf
+Needs   = WINUSB.NT.Services
+
+[PrimeSense_Install.HW]
+AddReg = PrimeSense_AddReg
+
+[PrimeSense_AddReg]
+HKR,,DeviceInterfaceGUIDs,0x10000,"{7B3C9E52-4A1D-4F6E-9C2B-8D5A1E6F0A37}"
+
+; =================== Strings ===================
+
+[Strings]
+ManufacturerName = "DunganSoft Technologies"
+DeviceName = "PrimeSense Carmine Depth Sensor (WinUSB)"

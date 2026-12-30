@@ -10,5 +10,8 @@ dist/
 *.dll
 *.exe
 *.sys
+*.cat
+*.cer
+*.pfx
 .vs/
 .vscode/

@@ -178,6 +178,11 @@ One installer (e.g. MSI or NSIS), Windows 10 and Windows 11:
    Nefarius package), and any other dependency.
 5. Handles the INF catalog trust route chosen in §7.
 
+Development-only path for now: `installer/TestSign-Install.*` creates a per-user
+test certificate, signs `primesense.cat`, turns on test signing, reboots, then
+installs the INF. `installer/TestSign-Uninstall.*` removes all of it. See
+`docs/TEST-SIGNING.md`.
+
 ## 7. Signing, attribution, licensing
 
 - **Source licence:** GPL-3.0-or-later (`LICENSE`) — confirmed.
@@ -190,12 +195,18 @@ One installer (e.g. MSI or NSIS), Windows 10 and Windows 11:
   credited as author, co-author, or compiler.
 - **Code and driver signing:** apply to **OSSign** (https://ossign.org).
   See `docs/SIGNING.md` for the criteria and how the project will meet them.
+- **Development signing:** local test signing (`installer/TestSign-Install.*`,
+  `docs/TEST-SIGNING.md`) until OSSign approves the project.
+- **Linux:** a `linux` branch holds the Linux plan (`docs/PLAN-LINUX.md`).
 
 ## 8. Milestones
 
 - **M0 — Repo and plan** (done): licence, plan, README, signed initial commit.
 - **M0.5 — Public CI**: GitHub Actions build + test + clippy + fmt, pinned
   toolchain, release artifacts built from tagged source. Needed for OSSign.
+- **M0.6 — Development test-sign installer** (done): WinUSB INF, interactive
+  install/uninstall scripts with warnings, double confirm, BitLocker check,
+  per-user certificate and catalog, test signing on/off.
 - **M1 — Bring-up**: attach the device, bind WinUSB to interface 0, read
   `GET_VERSION`/`GET_FIXED_PARAMS`, confirm bulk alt 0 and endpoint roles.
 - **M2 — Control channel**: full protocol crate with unit tests on captured traces.
@@ -231,7 +242,7 @@ One installer (e.g. MSI or NSIS), Windows 10 and Windows 11:
    signing: test signing. — decided
 2. **Gamepad backend**: ViGEmBus virtual Xbox 360 pad plus SendInput. — decided
 3. **Windows 10 support**: Win10 build + DirectShow virtual-camera fallback. — decided
-4. **GPG key**: `EAC0A2AE65CC6C9762DD6AF06877843761D5C6E6` — confirmed
+4. **GPG key**: `EAC0A2AE65CC6C9762DD6AF06877843761D5C6E6` (ends C6E6) — confirmed
 5. **Scanner**: point cloud + mesh reconstruction in scope. — decided
 6. **Licence and NOTICE**: GPL-3.0-or-later + NOTICE entries — confirmed
 7. **Kernel driver**: allowed only if needed; UMDF/WinUSB preferred. — decided

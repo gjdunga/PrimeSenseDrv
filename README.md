@@ -20,9 +20,21 @@ third-party **ViGEmBus** driver.
 
 ## Status
 
-Planning stage. Architecture, protocol findings, milestones, risks and the
+Early stage. Architecture, protocol findings, milestones, risks and the
 decisions record are in [`docs/PLAN.md`](docs/PLAN.md). Signing requirements are
-in [`docs/SIGNING.md`](docs/SIGNING.md). No code exists yet.
+in [`docs/SIGNING.md`](docs/SIGNING.md).
+
+### Development test-signing installer
+
+For now, `installer/TestSign-Install.cmd` walks through the local development
+test-signing flow: warning, BitLocker double check, unplug reminder, Windows SDK
+tools, per-user test certificate, signed `primesense.cat`, `bcdedit` test
+signing, reboot, then driver install. `installer/TestSign-Uninstall.cmd` removes
+it all. **Development only.** See [`docs/TEST-SIGNING.md`](docs/TEST-SIGNING.md).
+
+### Linux
+
+Linux work is on the `linux` branch (`docs/PLAN-LINUX.md`).
 
 ## Licence
 
