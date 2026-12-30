@@ -1,0 +1,9 @@
+[package]
+name = "primesense-core"
+description = "Shared PS1080 host protocol, control channel and sensor helpers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true

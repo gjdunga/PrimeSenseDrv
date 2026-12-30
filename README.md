@@ -34,7 +34,27 @@ it all. **Development only.** See [`docs/TEST-SIGNING.md`](docs/TEST-SIGNING.md)
 
 ### Linux
 
-Linux work is on the `linux` branch (`docs/PLAN-LINUX.md`).
+Linux work is on the `linux` branch (`docs/PLAN-LINUX.md`). The sensor is
+used from user space through `usbfs` (`nusb`); no custom kernel module is
+used, and interface 0 is claimed while the audio interfaces stay on
+`snd-usb-audio`.
+
+Workspace crates:
+
+- `primesense-core` — PS1080 host protocol, version info, fixed parameters and
+  the control-channel sensor client (unit-tested, no OS dependency).
+- `primesense-usb` — Linux `usbfs` backend (`nusb`).
+- `primesense-cli` — `primesense` command-line bring-up tool (`list`,
+  `version`, `params`, `mode`, `info`).
+
+Build and test on Linux (including WSL2 Ubuntu):
+
+```sh
+sudo cp packaging/udev/60-primesense.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+cargo test --workspace
+cargo run -p primesense-cli -- list
+```
 
 ## Licence
 

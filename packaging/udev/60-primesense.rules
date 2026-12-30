@@ -1,0 +1,4 @@
+# PrimeSense Carmine / PS1080 (1d27:0609)
+# Gives the logged-in user access to the USB device via usbfs.
+# The audio interfaces stay on the kernel snd-usb-audio driver.
+SUBSYSTEM=="usb", ATTR{idVendor}=="1d27", ATTR{idProduct}=="0609", TAG+="uaccess"

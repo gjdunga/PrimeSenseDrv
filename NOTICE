@@ -4,9 +4,12 @@ Copyright (C) 2026 Gabriel J. Dungan (DunganSoft Technologies)
 This project is licensed under the GNU General Public License v3.0 or later.
 See LICENSE.
 
-This commit contains documentation only; no code from the projects below has
-been copied into the repository yet. They are listed because the design
-references them and any derived code will be attributed here.
+The Rust protocol core (`crates/primesense-core`) is derived from the OpenNI2
+PS1080 driver: the host protocol framing, version layout, modes, fixed
+parameters and opcodes follow `Source/Drivers/PS1080/Sensor/XnHostProtocol.*`
+and `XnDeviceSensor.h`. Those files carry the Apache-2.0 notice below; the
+combined work is distributed under GPL-3.0-or-later. The remaining projects
+are listed as design references.
 
 Upstream references
 -------------------

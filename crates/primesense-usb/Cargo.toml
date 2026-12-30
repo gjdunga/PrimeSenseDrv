@@ -1,0 +1,13 @@
+[package]
+name = "primesense-usb"
+description = "Linux usbfs backend for PrimeSense PS1080 sensors (through nusb)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+nusb.workspace = true
+primesense-core.workspace = true

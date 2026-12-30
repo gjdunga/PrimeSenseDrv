@@ -1,0 +1,17 @@
+[package]
+name = "primesense-cli"
+description = "Command-line bring-up tool for PrimeSense PS1080 sensors on Linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "primesense"
+path = "src/main.rs"
+
+[dependencies]
+primesense-core.workspace = true
+primesense-usb.workspace = true

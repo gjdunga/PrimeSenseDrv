@@ -44,8 +44,32 @@ Windows. It is optional. It is not built by this project.
   This gives the logged-in user access without root. The USB Audio interface
   stays on the in-kernel `snd-usb-audio` driver.
 
-- Transport crate: `nusb` (Linux backend) with a `rusb`/libusb fallback.
-  Control channel and bulk alt 0 are the same as `main` §4.
+- Transport crate: `nusb` (Linux backend, no libudev or libusb needed).
+  Control channel and bulk alt 0 are the same as `main` §4. A `rusb`/libusb
+  fallback can be added later if needed.
+
+## 3.1 Workspace (L1)
+
+| Crate | Contents |
+|---|---|
+| `primesense-core` | Host protocol (V2.5/V2.6 framing, reply validation), `GET_VERSION` parsing, modes, fixed parameters (V2.0/V2.6/V3 layouts), control-channel `Sensor` client. No OS dependency. |
+| `primesense-usb` | `LinuxUsb` transport via `nusb`: `list_devices`, claim interface 0, alt setting 0, vendor control in/out. |
+| `primesense-cli` | `primesense` binary: `list`, `version`, `params`, `mode`, `info`. |
+
+CI: `.github/workflows/linux.yml` runs `cargo fmt --check`, `cargo clippy
+-D warnings`, `cargo test` and a release build on `ubuntu-latest` with Rust
+1.100.1 (pinned in `rust-toolchain.toml`).
+
+Build and test on WSL2 Ubuntu:
+
+```sh
+cd /home/gjdunga/PrimeSenseDrv
+cargo test --workspace
+cargo run -p primesense-cli -- list
+```
+
+The udev rule is `packaging/udev/60-primesense.rules`; copy it to
+`/etc/udev/rules.d/` and reload udev before running the CLI as a normal user.
 
 ## 4. Architecture
 
@@ -81,9 +105,13 @@ packaging           .deb / .rpm / Arch PKGBUILD, udev rule, systemd unit.
 ## 6. Milestones
 
 - **L0 — Branch and plan** (done): `linux` branch, this document.
-- **L1 — CI**: GitHub Actions on `ubuntu-latest`: build, test, clippy, fmt.
-- **L2 — Bring-up**: udev rule, open the device, read `GET_VERSION` and
-  `GET_FIXED_PARAMS`, confirm bulk alt 0 and endpoint roles.
+- **L1 — CI** (done): workspace scaffold, protocol core with unit tests,
+  `nusb` backend, CLI, workflow on `ubuntu-latest` (fmt, clippy, test, build).
+- **L2 — Bring-up** (in progress): udev rule and device open/read code are in
+  place; the CLI reads `GET_VERSION`, `GET_FIXED_PARAMS` and `GET_MODE`.
+  Hardware bring-up is pending: WSL2 has no USB device until the sensor is
+  passed through (for example `usbipd-win`). Still to confirm on hardware:
+  bulk alt 0 and endpoint roles (`0x81` depth, `0x82` image).
 - **L3 — Streams**: compressed depth and image decoders; CLI capture.
 - **L4 — Broker**: shared-memory and control socket; hot-plug; systemd user unit.
 - **L5 — Virtual camera**: PipeWire source and v4l2loopback writer.
