@@ -1,0 +1,30 @@
+PrimeSenseDrv
+Copyright (C) 2026 Gabriel J. Dungan (DunganSoft Technologies)
+
+This project is licensed under the GNU General Public License v3.0 or later.
+See LICENSE.
+
+This commit contains documentation only; no code from the projects below has
+been copied into the repository yet. They are listed because the design
+references them and any derived code will be attributed here.
+
+Upstream references
+-------------------
+
+OpenNI / OpenNI2
+  https://github.com/OpenNI/OpenNI
+  https://github.com/OpenNI/OpenNI2
+  License: Apache License 2.0 (PrimeSense Ltd. and contributors).
+  Used for: PS1080 USB protocol, control channel, stream formats, decoders,
+  calibration and shift-to-depth tables.
+
+NiVirtualCam
+  https://github.com/falahati/NiVirtualCam
+  License: GNU General Public License v3.0 (Soroush Falahati).
+  Used for: virtual-camera design reference only. Its bundled kernel-mode
+  driver (psdrv3.sys) is not used by this project.
+
+Microsoft WinUSB, Windows USB Audio Class driver, Media Foundation
+  In-box Windows components. Not redistributed here.
+
+Trademarks and names are the property of their respective owners.
